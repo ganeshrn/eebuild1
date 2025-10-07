@@ -1,0 +1,119 @@
+name: Ansible EE Build & Publish
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize]
+
+# Environment variables will be set dynamically in the workflow
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install ansible-builder
+        run: |
+          pip install ansible-builder
+
+      - name: Set up container runtime
+        uses: redhat-actions/podman-login@v1
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Define environment variables
+        run: |
+          echo "IMAGE_TAG=latest" >> $GITHUB_ENV
+          echo "IMAGE_REGISTRY=quay.io" >> $GITHUB_ENV
+
+      - name: Build and publish execution environments
+        run: |
+          echo "🔨 Building all execution environments..."
+          
+          # Find all directories with execution-environment.yml files
+          EE_DIRS=()
+          for dir in */; do
+            if [[ -f "${dir}execution-environment.yml" ]]; then
+              EE_DIRS+=("${dir%/}")
+            fi
+          done
+          
+          # Validate we found at least one EE
+          if [[ ${#EE_DIRS[@]} -eq 0 ]]; then
+            echo "❌ No execution-environment.yml files found"
+            echo "Please ensure your repository contains directories with execution-environment.yml files"
+            exit 1
+          fi
+          
+          echo "✅ Found ${#EE_DIRS[@]} execution environment(s): ${EE_DIRS[@]}"
+          
+          for ee in "${EE_DIRS[@]}"; do
+            echo ""
+            echo "🏗️ Building EE: $ee"
+            echo "================================"
+            
+            # Set environment variables for this EE (following ee-builds pattern)
+            echo "EE=$ee" >> $GITHUB_ENV
+            
+            echo "📋 EE Definition ($ee/execution-environment.yml):"
+            cat "$ee/execution-environment.yml"
+            echo ""
+            
+            # Build the EE (following ee-builds pattern)
+            cd "$ee"
+            ansible-builder build -v 3 \
+              --context=../${{ env.EE }} \
+              --tag=${{ env.EE }}:${{ env.IMAGE_TAG }} \
+              --tag=${{ env.EE }}:${{ github.sha }}
+            cd ..
+            
+            # Test the built EE
+            echo "🧪 Testing $ee..."
+            podman run --rm "${{ env.EE }}:${{ env.IMAGE_TAG }}" ansible --version
+            
+            echo "📦 Installed collections in $ee:"
+            podman run --rm "${{ env.EE }}:${{ env.IMAGE_TAG }}" ansible-galaxy collection list
+            
+            # Push to registry (only on main branch)
+            if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+              echo "📤 Pushing $ee to registry..."
+              podman push "${{ env.IMAGE_REGISTRY }}/${{ github.repository_owner }}/${{ env.EE }}:${{ env.IMAGE_TAG }}"
+              podman push "${{ env.IMAGE_REGISTRY }}/${{ github.repository_owner }}/${{ env.EE }}:${{ github.sha }}"
+              echo "✅ $ee pushed successfully"
+            else
+              echo "ℹ️ Skipping registry push for $ee (not main branch)"
+            fi
+            
+            echo "✅ $ee build completed"
+          done
+
+      - name: Generate build summary
+        run: |
+          echo "## 🚀 Execution Environment Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry:** ${{ env.IMAGE_REGISTRY }}/${{ github.repository_owner }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ee-builds-${{ github.sha }}
+          path: |
+            */execution-environment.yml
+            */requirements.yml
+            */requirements.txt
+            */bindep.txt
+          retention-days: 30

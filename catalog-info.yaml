@@ -1,0 +1,24 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: eebuild1
+  title: Eebuild1 EE Pipeline
+  description: Ansible Execution Environment build pipeline with automated CI/CD
+  annotations:
+    github.com/project-slug: ganeshrn/eebuild1
+    backstage.io/techdocs-ref: dir:.
+    backstage.io/source-template: template:default/ansible-ee-build-publish
+  tags:
+    - ansible
+    - execution-environment
+    - ci-cd
+    - containers
+  links:
+    - url: https://quay.io/rhn_support_gnalawad
+      title: Container Registry
+      icon: container
+spec:
+  type: service
+  lifecycle: production
+  owner: group:ansible-team
+  system: ansible-automation

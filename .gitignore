@@ -1,0 +1,38 @@
+# Ansible
+*.retry
+.ansible/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Container build context
+context/
+
+# Logs
+*.log
+
+# Temporary files
+tmp/
+temp/
